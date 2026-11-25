@@ -2,15 +2,20 @@
 
 import argparse
 import sys
+import time as _time
 from collections.abc import Callable
-from datetime import date, time, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 from qqqbot.backtest import run_backtest, summarize, write_trades_csv
 from qqqbot.bars import Bar
-from qqqbot.config import ConfigError, load_settings
-from qqqbot.data import group_sessions
+from qqqbot.broker import AlpacaBroker
+from qqqbot.config import ConfigError, load_bot_config, load_settings
+from qqqbot.data import ET, group_sessions
+from qqqbot.eventlog import EventLog
+from qqqbot.execution import choose_contract, mid_price
 from qqqbot.options import OptionBars, price_trades, summarize_options, write_option_trades_csv
+from qqqbot.signals import Side
 
 Fetch = Callable[[date, date], list[Bar]]
 Calendar = Callable[[date, date], dict[date, time]]
@@ -49,14 +54,60 @@ def _alpaca_sources(feed: str, cache_dir: Path) -> tuple[Fetch, Calendar, Option
     return fetch, calendar, option_bars
 
 
+def _paper_check(args, broker, today: date, sleep) -> int:
+    """Verify the paper account, market data and contract lookup. Orders only with --test-order."""
+    cfg = load_bot_config(args.config)
+    log = EventLog(cfg.log_dir / "events.csv")
+    acct = broker.account_summary()
+    print(f"account: {acct['account_number']}  status={acct['status']}  "
+          f"buying_power=${acct['buying_power']:,.2f}  (PAPER)")
+    is_open = broker.market_open()
+    print(f"market: {'open' if is_open else 'closed'}")
+    price = broker.stock_price("QQQ")
+    print(f"QQQ last trade: {price}")
+    days = broker.trading_days(today, today + timedelta(days=EXPIRY_LOOKAHEAD_DAYS))
+    symbol = choose_contract(broker, Side.CALL, price, today, days)
+    if symbol is None:
+        print("no call contract found 1-3 trading days out")
+        return 1
+    q = broker.quote(symbol)
+    try:
+        mid = f"{mid_price(q):.2f}"
+    except ValueError:
+        mid = "n/a (no usable quote)"
+    print(f"contract: {symbol}  bid={q.bid:.2f}  ask={q.ask:.2f}  mid={mid}")
+    print(f"config: contracts={cfg.contracts}  kill_switch={cfg.kill_switch}  log={log.path}")
+
+    if args.test_order:
+        if not is_open:
+            print("market closed: skipping test order")
+            return 0
+        oid = broker.buy_limit(symbol, 1, 0.01)  # a penny bid can't fill at a real market
+        log.log("test_order_submitted", contract=symbol, qty=1, limit_price=0.01,
+                order_id=oid, reason="paper-check")
+        sleep(2)
+        broker.cancel(oid)
+        st = broker.order(oid)
+        log.log("test_order_canceled", contract=symbol, order_id=oid, reason=st.status)
+        print(f"test order {oid}: submitted at $0.01 and canceled (status: {st.status})")
+    return 0
+
+
 def main(
     argv: list[str] | None = None,
     fetch: Fetch | None = None,
     calendar: Calendar | None = None,
     option_bars: OptionBars | None = None,
+    broker=None,
+    today: date | None = None,
+    sleep: Callable[[float], None] = _time.sleep,
 ) -> int:
     p = argparse.ArgumentParser(prog="qqqbot")
     sub = p.add_subparsers(dest="cmd", required=True)
+    pc = sub.add_parser("paper-check", help="check the Alpaca paper account and contract lookup")
+    pc.add_argument("--config", type=Path, default=Path("config.toml"))
+    pc.add_argument("--test-order", action="store_true",
+                    help="place and cancel a $0.01 buy (cannot fill) to test order plumbing")
     bt = sub.add_parser("backtest", help="replay history through the strategy")
     bt.add_argument("--start", type=date.fromisoformat, required=True)
     bt.add_argument("--end", type=date.fromisoformat, required=True)
@@ -68,6 +119,15 @@ def main(
     bt.add_argument("--contracts", type=int, default=1)
     bt.add_argument("--slippage", type=float, default=0.01, help="$ per share per side")
     args = p.parse_args(argv)
+
+    if args.cmd == "paper-check":
+        try:
+            if broker is None:  # pragma: no cover - needs real env
+                broker = AlpacaBroker.from_settings(load_settings())
+            return _paper_check(args, broker, today or datetime.now(ET).date(), sleep)
+        except ConfigError as e:  # pragma: no cover - needs real env
+            print(f"error: {e}", file=sys.stderr)
+            return 1
 
     if args.end < args.start:
         print("error: --end is before --start", file=sys.stderr)
