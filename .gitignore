@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+build/
+dist/
+*.egg-info/
+
+# Test / coverage
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Secrets (broker API keys go in .env — never commit)
+.env
+.env.*
+
+# Local tool settings
+.claude/settings.local.json
+
+# Runtime output
+logs/
+data/
