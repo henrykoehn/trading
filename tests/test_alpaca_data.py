@@ -46,6 +46,15 @@ def test_fetch_minute_bars_requests_qqq_minutes_and_converts():
     assert str(req.feed.value).lower() == "iex"
 
 
+def test_fetch_minute_bars_live_does_not_clip_recent_minutes():
+    client = FakeClient([])
+    today = datetime.now(timezone.utc).date()
+    fetch_minute_bars(client, "QQQ", today, today, feed="iex", clip_recent=False)
+    fetch_minute_bars(client, "QQQ", today, today, feed="sip")
+    live, hist = client.requests
+    assert live.end > hist.end  # historical SIP request is clipped 16 minutes
+
+
 def test_fetch_minute_bars_handles_no_data():
     client = FakeClient([])
     client.get_stock_bars = lambda req: SimpleNamespace(data={})
