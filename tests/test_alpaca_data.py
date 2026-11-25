@@ -3,7 +3,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from qqqbot.alpaca_data import cached_fetch, fetch_calendar, fetch_minute_bars, to_bars
+from qqqbot.alpaca_data import (
+    cached_fetch,
+    fetch_calendar,
+    fetch_minute_bars,
+    fetch_option_minute_bars,
+    to_bars,
+)
 from qqqbot.config import ConfigError, load_settings
 from tests.factories import make_day
 
@@ -58,6 +64,30 @@ def test_cached_fetch_only_calls_fetch_once(tmp_path):
     assert cached_fetch(fetch, path) == bars
     assert cached_fetch(fetch, path) == bars
     assert len(calls) == 1
+
+
+def test_fetch_option_minute_bars_requests_one_day():
+    sym = "QQQ241104C00490000"
+    seen = []
+
+    class FakeOptions:
+        def get_option_bars(self, req):
+            seen.append(req)
+            return SimpleNamespace(data={sym: [_ab(datetime(2024, 11, 1, 14, 30, tzinfo=timezone.utc), 1.3)]})
+
+    bars = fetch_option_minute_bars(FakeOptions(), sym, date(2024, 11, 1))
+    assert bars[0].close == 1.3 and bars[0].start.time() == time(9, 30)
+    req = seen[0]
+    assert req.symbol_or_symbols == sym
+    assert req.start.date() == date(2024, 11, 1) and req.end.date() == date(2024, 11, 2)
+
+
+def test_fetch_option_minute_bars_missing_contract():
+    class FakeOptions:
+        def get_option_bars(self, req):
+            return SimpleNamespace(data={})
+
+    assert fetch_option_minute_bars(FakeOptions(), "QQQ000000C00000000", date(2024, 11, 1)) == []
 
 
 def test_fetch_calendar_maps_dates_to_close_times():
