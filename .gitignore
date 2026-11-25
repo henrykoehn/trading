@@ -14,6 +14,7 @@ htmlcov/
 # Secrets (broker API keys go in .env — never commit)
 .env
 .env.*
+!.env.example
 
 # Local tool settings
 .claude/settings.local.json
