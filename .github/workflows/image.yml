@@ -3,6 +3,7 @@ name: test-and-image
 on:
   push:
     branches: [main]
+    paths-ignore: ["docs/**", "**/*.md"]   # doc-only changes don't need a new image
   pull_request:
   workflow_dispatch:
 
