@@ -1,0 +1,18 @@
+# Put this file, your .env, and a data/ folder (with config.toml) in one
+# directory on the server, then:  docker compose up -d
+services:
+  qqqbot:
+    image: ghcr.io/henrykoehn/trading:latest
+    container_name: qqqbot
+    restart: unless-stopped        # comes back after reboots/crashes; resumes any open position
+    env_file: .env                 # ALPACA_API_KEY / ALPACA_SECRET_KEY (paper)
+    environment:
+      ALPACA_PAPER: "true"         # the bot refuses to run otherwise
+    volumes:
+      - ./data:/data               # config.toml + logs/events.csv + logs/state.json
+    mem_limit: 512m
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"             # keep Docker's own logs tiny on a small disk
+        max-file: "2"

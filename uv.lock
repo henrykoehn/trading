@@ -736,6 +736,7 @@ source = { editable = "." }
 dependencies = [
     { name = "alpaca-py" },
     { name = "python-dotenv" },
+    { name = "tzdata" },
 ]
 
 [package.dev-dependencies]
@@ -748,6 +749,7 @@ dev = [
 requires-dist = [
     { name = "alpaca-py", specifier = ">=0.45.0" },
     { name = "python-dotenv", specifier = ">=1.2.4" },
+    { name = "tzdata", specifier = ">=2026.6" },
 ]
 
 [package.metadata.requires-dev]

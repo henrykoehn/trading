@@ -1,0 +1,16 @@
+# Never bake secrets or local data into the image
+.env
+.env.*
+data/
+logs/
+# Not needed at runtime
+.git
+.github
+.venv
+.claude
+tests/
+docs/
+deploy/
+**/__pycache__
+.pytest_cache
+.coverage
