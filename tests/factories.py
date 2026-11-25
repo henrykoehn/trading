@@ -34,3 +34,29 @@ def make_day(
         prev = c
         ts += timedelta(minutes=1)
     return bars
+
+
+SESSION_MINUTES = 390  # 09:30-16:00
+
+
+def history_day(day: date) -> list[Bar]:
+    """Quiet full session: opens 100, closes alternate 100.05 / 99.95.
+
+    Gives daily high 100.05, low 99.95, close 99.95 -> true range 0.1, and
+    |move from open| = 0.0005 every minute -> sigma = 1.25 * 0.0005.
+    """
+    closes = [100.05 if i % 2 == 0 else 99.95 for i in range(SESSION_MINUTES)]
+    return make_day(day, closes, day_open=100.0)
+
+
+def trade_day(day: date, signal_close: float, after: list[float]) -> list[Bar]:
+    """Full session flat at 100 until 09:59, the 09:59 bar closes at
+    `signal_close`, then `after` closes from the 10:00 bar on (padded with
+    the last value to 16:00)."""
+    closes = [100.0] * 29 + [signal_close] + list(after)
+    closes += [closes[-1]] * (SESSION_MINUTES - len(closes))
+    return make_day(day, closes[:SESSION_MINUTES], day_open=100.0)
+
+
+def days(n: int, first: date = date(2026, 1, 5)) -> list[date]:
+    return [first + timedelta(days=i) for i in range(n)]
