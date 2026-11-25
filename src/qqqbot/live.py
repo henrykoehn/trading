@@ -224,10 +224,10 @@ def run_session(broker, fetch, calendar, live_bars, config_loader, log: EventLog
                 clock, sleep, today: date, params: StrategyParams = PARAMS) -> int:
     cal = calendar(today, today + timedelta(days=EXPIRY_LOOKAHEAD_DAYS))
     if today not in cal:
-        print(f"{today}: market closed today, nothing to do")
+        print(f"{today}: market closed today, nothing to do", flush=True)
         return 0
     if cal[today] < SESSION_CLOSE:
-        print(f"{today}: half day (closes {cal[today]:%H:%M}), skipping per Q10")
+        print(f"{today}: half day (closes {cal[today]:%H:%M}), skipping per Q10", flush=True)
         log.log("day_skipped", reason=f"half day, closes {cal[today]:%H:%M}")
         return 0
     h = load_history(fetch, calendar, today, params)
@@ -235,7 +235,7 @@ def run_session(broker, fetch, calendar, live_bars, config_loader, log: EventLog
                     daily=h.daily, log=log, store=store, config_loader=config_loader,
                     params=params, sleep=sleep)
     trader.start()
-    print(f"{today}: running (paper). ATR {trader.atr:.2f}. Events -> {log.path}")
+    print(f"{today}: running (paper). ATR {trader.atr:.2f}. Events -> {log.path}", flush=True)
     run_day(trader, lambda now: todays_session_bars(live_bars(now), now), clock, sleep, log)
-    print(f"{today}: done")
+    print(f"{today}: done", flush=True)
     return 0

@@ -1,0 +1,54 @@
+# qqqbot: QQQ opening range + noise band options bot (paper trading)
+
+A hobby bot that trades QQQ call/put options on an **Alpaca paper account** using
+an opening-range breakout + noise-band strategy. Live trading is deliberately
+disabled in the code.
+
+> ⚠️ Backtest summary (Nov 2024 – Oct 2026, 1 contract): +$2,673, but the median
+> trade lost $41, the max drawdown was $2,423, and **without the 3 best days the
+> result was −$1,562**. See `docs/DEFAULTS.md`.
+
+## Setup (once)
+```bash
+uv sync
+cp .env.example .env    # paste your Alpaca PAPER key + secret, keep ALPACA_PAPER=true
+chmod 600 .env
+uv run pytest           # everything should pass
+```
+
+## Daily use
+```bash
+uv run python -m qqqbot paper-check               # account, market, contract lookup (no orders)
+uv run python -m qqqbot paper-check --test-order  # also place + cancel a $0.01 order
+uv run python -m qqqbot run                       # trade today on paper; start any time before 14:00 ET
+```
+`run` waits for 09:30 ET, builds the opening range at 09:45, checks for a signal
+every 10 minutes from 10:00 to 14:00, takes at most one trade, and sells by
+15:45. It exits by itself after the close. It skips holidays and half days.
+
+Leave the terminal open (or use `tmux` / `screen`). If it crashes or you restart
+it, run it again: it reloads `logs/state.json`, checks the position with Alpaca,
+and keeps managing it.
+
+## Settings: `config.toml`
+| Key | Meaning |
+|---|---|
+| `contracts` | Contracts per trade (1–10). |
+| `kill_switch` | `true` = no new trades. Open positions still get closed. Takes effect within a minute while `run` is going. |
+| `log_dir` | Where `events.csv` and `state.json` go. |
+
+A typo in `config.toml` while the bot runs is logged as `config_error`, and the bot keeps the last good settings.
+
+## What to look at
+- `logs/events.csv`: every signal, order, fill, cancel and error, with timestamps.
+- Your Alpaca paper dashboard: positions and order history.
+
+## Backtesting
+```bash
+uv run python -m qqqbot backtest --start 2024-11-01 --end 2026-10-31 --options
+```
+Writes `logs/backtest_trades.csv` (QQQ moves) and `logs/backtest_option_trades.csv` (real option prices).
+
+## Docs
+- `docs/DEFAULTS.md`: how the spec's 10 open questions were answered, plus backtest findings
+- `docs/testing/*.tdd.md`: test evidence per phase
