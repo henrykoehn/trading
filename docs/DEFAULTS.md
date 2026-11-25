@@ -16,6 +16,11 @@ Revisit any of them; each lists where it lives in code (or which phase will use 
 | 9 | Setup | Python + Alpaca, **paper trading only** | Phases 3–5 |
 | 10 | Edge cases | Skip half days. Skip a check if its bar is missing. On restart, recover the open position from the broker plus a state file. Time exit also fires if 15:45 was missed. | `signals.entry_signal_at`, `signals.evaluate_exit`, Phase 5 |
 
+## Backtest findings to weigh when reviewing (Phase 2, Nov 2024 – Oct 2026)
+
+- **Q1 confirmed:** with daily ATR (~$9.93), **all 167 trades exited at 15:45**. No trade ever got close to the 4× trailing activation (best was 2.25×) or the −10× emergency stop (worst was −1.14×). As written, the strategy is effectively "enter on breakout, exit at 15:45, with no stop loss."
+- Half days are detected with Alpaca's market calendar and skipped.
+
 ## Other interpretation choices made in Phase 1
 
 - **Bar timestamps = bar start** (Alpaca convention). "The 1-minute close at 10:00" is the bar 09:59–10:00.
