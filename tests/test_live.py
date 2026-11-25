@@ -46,6 +46,8 @@ def feed(trader, bars, start=time(9, 31), end=time(16, 0)):
 
 
 def events(env):
+    if not env["log"].path.exists():
+        return []
     return [r for r in csv.DictReader(env["log"].path.open())]
 
 
@@ -268,6 +270,40 @@ def test_todays_session_bars_drops_premarket_and_unfinished_bars():
     day = make_day(TODAY, [100.0, 100.1, 100.2], day_open=100.0)  # 09:30, 09:31, 09:32
     now = datetime.combine(TODAY, time(9, 32, 5), ET)  # 09:32 bar still forming
     assert todays_session_bars([pre] + day, now) == day[:2]
+
+
+# ---------- safe config reloading ----------
+
+def test_bad_config_edit_keeps_last_good_config_and_logs(tmp_path):
+    from qqqbot.config import load_bot_config
+    from qqqbot.live import reloading_config
+
+    path = tmp_path / "config.toml"
+    path.write_text("contracts = 2\nkill_switch = false\n")
+    log = EventLog(tmp_path / "e.csv")
+    get = reloading_config(lambda: load_bot_config(path), log)
+    assert get().contracts == 2
+    path.write_text("contracts = = oops\n")  # user saves a typo mid-trade
+    assert get().contracts == 2  # still works
+    assert get().contracts == 2
+    path.write_text("contracts = 2\nkill_switch = true\n")
+    assert get().kill_switch is True
+    ev = [r["event"] for r in csv.DictReader(log.path.open())]
+    assert ev == ["config_error"]  # logged once per bad stretch, not every minute
+
+
+def test_opening_range_waits_for_late_bars(env):
+    t = make_trader(env, SimBroker())
+    bars = trade_day(TODAY, 100.0, [100.0])
+    t.on_minute(time(9, 45), bars[:12])  # data lagging: only up to 09:42
+    assert "levels_ready" not in names(env)
+    t.on_minute(time(9, 46), bars[:16])
+    assert names(env).count("levels_ready") == 1
+
+
+def test_load_history_rejects_short_history():
+    with pytest.raises(ValueError, match="not enough history"):
+        load_history(lambda s, e: [b for s_ in HISTORY[:5] for b in s_], _calendar(), TODAY)
 
 
 # ---------- history + whole session ----------
