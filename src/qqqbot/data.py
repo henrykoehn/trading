@@ -2,7 +2,7 @@
 
 import csv
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import date, datetime, time
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -15,12 +15,23 @@ SESSION_CLOSE = time(16, 0)
 _FIELDS = ["start", "open", "high", "low", "close", "volume"]
 
 
-def group_sessions(bars: Iterable[Bar]) -> dict[date, list[Bar]]:
-    """Regular-session (09:30-16:00 ET) bars grouped by date, both sorted."""
+def group_sessions(
+    bars: Iterable[Bar], closes: Mapping[date, time] | None = None
+) -> dict[date, list[Bar]]:
+    """Regular-session bars grouped by date, both sorted.
+
+    `closes` is the market calendar (date -> close time). When given, only
+    calendar dates are kept and each is cut at its real close, which removes
+    after-hours bars on half days (13:00 close). Without it, 16:00 is assumed.
+    """
     days: dict[date, list[Bar]] = defaultdict(list)
     for b in bars:
-        if SESSION_OPEN <= b.start.time() < SESSION_CLOSE:
-            days[b.start.date()].append(b)
+        d = b.start.date()
+        if closes is not None and d not in closes:
+            continue
+        close = closes[d] if closes is not None else SESSION_CLOSE
+        if SESSION_OPEN <= b.start.time() < close:
+            days[d].append(b)
     return {d: sorted(days[d], key=lambda b: b.start) for d in sorted(days)}
 
 

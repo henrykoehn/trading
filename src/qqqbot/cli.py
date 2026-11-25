@@ -3,7 +3,7 @@
 import argparse
 import sys
 from collections.abc import Callable
-from datetime import date, timedelta
+from datetime import date, time, timedelta
 from pathlib import Path
 
 from qqqbot.backtest import run_backtest, summarize, write_trades_csv
@@ -12,25 +12,35 @@ from qqqbot.config import ConfigError, load_settings
 from qqqbot.data import group_sessions
 
 Fetch = Callable[[date, date], list[Bar]]
+Calendar = Callable[[date, date], dict[date, time]]
 WARMUP_CALENDAR_DAYS = 45  # enough to cover 20 trading days of history
 
 
-def _alpaca_fetcher(feed: str, cache_dir: Path) -> Fetch:  # pragma: no cover - network
+def _alpaca_sources(feed: str, cache_dir: Path) -> tuple[Fetch, Calendar]:  # pragma: no cover - network
     from alpaca.data.historical import StockHistoricalDataClient
+    from alpaca.trading.client import TradingClient
 
-    from qqqbot.alpaca_data import cached_fetch, fetch_minute_bars
+    from qqqbot.alpaca_data import cached_fetch, fetch_calendar, fetch_minute_bars
 
     s = load_settings()
-    client = StockHistoricalDataClient(s.api_key, s.secret_key)
+    data_client = StockHistoricalDataClient(s.api_key, s.secret_key)
+    trading_client = TradingClient(s.api_key, s.secret_key, paper=True)
 
     def fetch(start: date, end: date) -> list[Bar]:
         path = cache_dir / f"QQQ_1min_{feed}_{start}_{end}.csv"
-        return cached_fetch(lambda: fetch_minute_bars(client, "QQQ", start, end, feed), path)
+        return cached_fetch(lambda: fetch_minute_bars(data_client, "QQQ", start, end, feed), path)
 
-    return fetch
+    def calendar(start: date, end: date) -> dict[date, time]:
+        return fetch_calendar(trading_client, start, end)
+
+    return fetch, calendar
 
 
-def main(argv: list[str] | None = None, fetch: Fetch | None = None) -> int:
+def main(
+    argv: list[str] | None = None,
+    fetch: Fetch | None = None,
+    calendar: Calendar | None = None,
+) -> int:
     p = argparse.ArgumentParser(prog="qqqbot")
     sub = p.add_subparsers(dest="cmd", required=True)
     bt = sub.add_parser("backtest", help="replay history through the strategy")
@@ -44,14 +54,17 @@ def main(argv: list[str] | None = None, fetch: Fetch | None = None) -> int:
     if args.end < args.start:
         print("error: --end is before --start", file=sys.stderr)
         return 2
-    try:
-        fetch = fetch or _alpaca_fetcher(args.feed, args.cache_dir)
-    except ConfigError as e:  # pragma: no cover - needs real env
-        print(f"error: {e}", file=sys.stderr)
-        return 1
+    if fetch is None:  # pragma: no cover - needs real env
+        try:
+            fetch, calendar = _alpaca_sources(args.feed, args.cache_dir)
+        except ConfigError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 1
 
-    bars = fetch(args.start - timedelta(days=WARMUP_CALENDAR_DAYS), args.end)
-    res = run_backtest(group_sessions(bars), start=args.start, end=args.end)
+    first = args.start - timedelta(days=WARMUP_CALENDAR_DAYS)
+    bars = fetch(first, args.end)
+    closes = calendar(first, args.end) if calendar else None
+    res = run_backtest(group_sessions(bars, closes), start=args.start, end=args.end)
     write_trades_csv(res.trades, args.out)
 
     for k, v in summarize(res.trades, res.days_evaluated).items():

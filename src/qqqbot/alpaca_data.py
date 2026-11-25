@@ -46,6 +46,14 @@ def fetch_minute_bars(client, symbol: str, start: date, end: date, feed: str = "
     return to_bars(client.get_stock_bars(req).data.get(symbol, []))
 
 
+def fetch_calendar(trading_client, start: date, end: date) -> dict[date, time]:
+    """Market calendar: trading date -> regular-session close time (ET)."""
+    from alpaca.trading.requests import GetCalendarRequest
+
+    rows = trading_client.get_calendar(GetCalendarRequest(start=start, end=end))
+    return {r.date: r.close.time() for r in rows}
+
+
 def cached_fetch(fetch: Callable[[], list[Bar]], path: Path) -> list[Bar]:
     """Return bars from `path` if cached, else call `fetch` and cache them."""
     path = Path(path)
