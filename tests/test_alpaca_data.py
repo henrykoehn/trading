@@ -73,7 +73,8 @@ def test_fetch_option_minute_bars_requests_one_day():
     class FakeOptions:
         def get_option_bars(self, req):
             seen.append(req)
-            return SimpleNamespace(data={sym: [_ab(datetime(2024, 11, 1, 14, 30, tzinfo=timezone.utc), 1.3)]})
+            # 2024-11-01 is still EDT (UTC-4): 13:30Z == 09:30 ET.
+            return SimpleNamespace(data={sym: [_ab(datetime(2024, 11, 1, 13, 30, tzinfo=timezone.utc), 1.3)]})
 
     bars = fetch_option_minute_bars(FakeOptions(), sym, date(2024, 11, 1))
     assert bars[0].close == 1.3 and bars[0].start.time() == time(9, 30)

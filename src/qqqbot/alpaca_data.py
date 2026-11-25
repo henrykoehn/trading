@@ -46,6 +46,19 @@ def fetch_minute_bars(client, symbol: str, start: date, end: date, feed: str = "
     return to_bars(client.get_stock_bars(req).data.get(symbol, []))
 
 
+def fetch_option_minute_bars(client, symbol: str, day: date) -> list[Bar]:
+    """1-minute trade bars for one option contract on one day (empty if none)."""
+    from alpaca.data.requests import OptionBarsRequest
+
+    req = OptionBarsRequest(
+        symbol_or_symbols=symbol,
+        timeframe=TimeFrame.Minute,
+        start=datetime.combine(day, time(0), ET),
+        end=datetime.combine(day + timedelta(days=1), time(0), ET),
+    )
+    return to_bars(client.get_option_bars(req).data.get(symbol, []))
+
+
 def fetch_calendar(trading_client, start: date, end: date) -> dict[date, time]:
     """Market calendar: trading date -> regular-session close time (ET)."""
     from alpaca.trading.requests import GetCalendarRequest
