@@ -3,7 +3,10 @@ name = "qqqbot"
 version = "0.1.0"
 description = "QQQ opening range + noise band options strategy (paper trading)"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "alpaca-py>=0.45.0",
+    "python-dotenv>=1.2.4",
+]
 
 [dependency-groups]
 dev = ["pytest>=8", "pytest-cov>=5"]
