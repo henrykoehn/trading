@@ -30,6 +30,11 @@ Leave the terminal open (or use `tmux` / `screen`). If it crashes or you restart
 it, run it again: it reloads `logs/state.json`, checks the position with Alpaca,
 and keeps managing it.
 
+## Always-on (Docker, e.g. a home server)
+`python -m qqqbot daemon` runs every trading day forever. The Docker image is
+built by GitHub Actions for arm64 + amd64 and published to
+`ghcr.io/henrykoehn/trading`. Setup on the Mac mini: **[docs/DEPLOY.md](docs/DEPLOY.md)**.
+
 ## Settings: `config.toml`
 | Key | Meaning |
 |---|---|
