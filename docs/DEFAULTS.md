@@ -20,6 +20,8 @@ Revisit any of them; each lists where it lives in code (or which phase will use 
 
 - **Q1 confirmed:** with daily ATR (~$9.93), **all 167 trades exited at 15:45**. No trade ever got close to the 4× trailing activation (best was 2.25×) or the −10× emergency stop (worst was −1.14×). As written, the strategy is effectively "enter on breakout, exit at 15:45, with no stop loss."
 - Half days are detected with Alpaca's market calendar and skipped.
+- **Options (Phase 2b, real Alpaca option prices, 1 contract):** +$2,673 over 167 trades, 40% win rate, median trade −$41, max drawdown $2,423. One day (2025-04-09) made +$2,207. **Without the 3 best trades: −$1,562.** The edge depends on rare huge trend days.
+- Option fills use trade prices (no historical bid/ask), with $0.01/share/side slippage by default (`--slippage`).
 
 ## Other interpretation choices made in Phase 1
 
