@@ -23,7 +23,7 @@ WARMUP_CALENDAR_DAYS = 45  # enough to cover 20 trading days of history
 EXPIRY_LOOKAHEAD_DAYS = 10  # calendar days past --end, for 1-3 trading-day expiries
 
 
-def _alpaca_sources(feed: str, cache_dir: Path) -> tuple[Fetch, Calendar, OptionBars]:  # pragma: no cover - network
+def _alpaca_sources(feed: str, cache_dir: Path | None) -> tuple[Fetch, Calendar, OptionBars]:  # pragma: no cover - network
     from alpaca.data.historical import StockHistoricalDataClient
     from alpaca.data.historical.option import OptionHistoricalDataClient
     from alpaca.trading.client import TradingClient
@@ -41,6 +41,8 @@ def _alpaca_sources(feed: str, cache_dir: Path) -> tuple[Fetch, Calendar, Option
     trading_client = TradingClient(s.api_key, s.secret_key, paper=True)
 
     def fetch(start: date, end: date) -> list[Bar]:
+        if cache_dir is None:  # live mode: don't let a daily cache file fill the disk
+            return fetch_minute_bars(data_client, "QQQ", start, end, feed)
         path = cache_dir / f"QQQ_1min_{feed}_{start}_{end}.csv"
         return cached_fetch(lambda: fetch_minute_bars(data_client, "QQQ", start, end, feed), path)
 
@@ -93,8 +95,8 @@ def _paper_check(args, broker, today: date, sleep) -> int:
     return 0
 
 
-def _run(args) -> int:  # pragma: no cover - live network
-    """Trade today's session on paper. Wiring only; logic lives in qqqbot.live."""
+def _live_runner(args):  # pragma: no cover - live network
+    """Build (run_one(day), clock, log) wired to Alpaca paper. Logic lives in qqqbot.live."""
     from alpaca.data.historical import StockHistoricalDataClient
 
     from qqqbot.alpaca_data import fetch_minute_bars
@@ -105,8 +107,9 @@ def _run(args) -> int:  # pragma: no cover - live network
     cfg = load_bot_config(args.config)
     log = EventLog(cfg.log_dir / "events.csv")
     broker = AlpacaBroker.from_settings(settings)
-    fetch, calendar, _ = _alpaca_sources("sip", Path("data"))
+    fetch, calendar, _ = _alpaca_sources("sip", cache_dir=None)
     live_client = StockHistoricalDataClient(settings.api_key, settings.secret_key)
+    config_loader = reloading_config(lambda: load_bot_config(args.config), log)
 
     def live_bars(now: datetime) -> list[Bar]:
         return fetch_minute_bars(live_client, "QQQ", now.date(), now.date(), feed="iex", clip_recent=False)
@@ -114,12 +117,28 @@ def _run(args) -> int:  # pragma: no cover - live network
     def clock() -> datetime:
         return datetime.now(ET)
 
-    return run_session(
-        broker=broker, fetch=fetch, calendar=calendar, live_bars=live_bars,
-        config_loader=reloading_config(lambda: load_bot_config(args.config), log),
-        log=log, store=StateStore(cfg.log_dir / "state.json"),
-        clock=clock, sleep=_time.sleep, today=clock().date(),
-    )
+    def run_one(day: date) -> int:
+        return run_session(
+            broker=broker, fetch=fetch, calendar=calendar, live_bars=live_bars,
+            config_loader=config_loader, log=log, store=StateStore(cfg.log_dir / "state.json"),
+            clock=clock, sleep=_time.sleep, today=day,
+        )
+
+    return run_one, clock, log
+
+
+def _run(args) -> int:  # pragma: no cover - live network
+    run_one, clock, _ = _live_runner(args)
+    return run_one(clock().date())
+
+
+def _daemon(args) -> int:  # pragma: no cover - live network
+    from qqqbot.live import daemon_loop
+
+    run_one, clock, log = _live_runner(args)
+    print("qqqbot daemon started (paper). Runs each trading day; Ctrl+C / docker stop to quit.", flush=True)
+    daemon_loop(run_one, clock, _time.sleep, log)
+    return 0
 
 
 def main(
@@ -149,11 +168,13 @@ def main(
     bt.add_argument("--slippage", type=float, default=0.01, help="$ per share per side")
     rn = sub.add_parser("run", help="trade today's session on the Alpaca PAPER account")
     rn.add_argument("--config", type=Path, default=Path("config.toml"))
+    dm = sub.add_parser("daemon", help="run every trading day forever (for the container)")
+    dm.add_argument("--config", type=Path, default=Path("config.toml"))
     args = p.parse_args(argv)
 
-    if args.cmd == "run":  # pragma: no cover - live network
+    if args.cmd in ("run", "daemon"):  # pragma: no cover - live network
         try:
-            return _run(args)
+            return _run(args) if args.cmd == "run" else _daemon(args)
         except ConfigError as e:
             print(f"error: {e}", file=sys.stderr)
             return 1

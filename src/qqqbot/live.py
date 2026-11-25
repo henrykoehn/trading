@@ -9,7 +9,7 @@ builds the day's levels after the opening range, checks entries on the
 import time as _time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 
 from qqqbot.bars import Bar, DailyBar
 from qqqbot.config import BotConfig, ConfigError
@@ -196,8 +196,40 @@ def run_day(trader, get_bars: Callable[[datetime], Sequence[Bar]], clock: Callab
             trader.on_minute(t, get_bars(now))
         except Exception as e:  # keep managing the position no matter what
             log.log("error", reason=f"{type(e).__name__}: {e}"[:300])
-        wake = minute + timedelta(minutes=1, seconds=WAKE_OFFSET_S)
-        sleep(max((wake - clock()).total_seconds(), 0))
+        sleep(_seconds_until(minute + timedelta(minutes=1, seconds=WAKE_OFFSET_S), clock()))
+
+
+DAEMON_WAKE = time(9, 0)
+DAEMON_RETRY_S = 300
+
+
+def _seconds_until(target: datetime, now: datetime) -> float:
+    """Real elapsed seconds (UTC-based, so DST changes are handled)."""
+    return max((target.astimezone(timezone.utc) - now.astimezone(timezone.utc)).total_seconds(), 0)
+
+
+def daemon_loop(run_one: Callable[[date], int], clock: Callable[[], datetime],
+                sleep: Callable[[float], None], log: EventLog, wake: time = DAEMON_WAKE,
+                retry_s: float = DAEMON_RETRY_S, max_runs: int | None = None) -> None:
+    """Run today's session now, then each following day at `wake` (ET), forever.
+
+    A failed run (e.g. history download) is retried every `retry_s` until
+    16:15; after that the day is given up and the loop waits for tomorrow.
+    """
+    runs = 0
+    while max_runs is None or runs < max_runs:
+        day = clock().date()
+        runs += 1
+        try:
+            run_one(day)
+        except Exception as e:
+            log.log("daemon_error", reason=f"{type(e).__name__}: {e}"[:300])
+            if clock().date() == day and clock().time() < LAST_EXIT_ATTEMPT:
+                sleep(retry_s)
+                continue
+        now = clock()
+        tomorrow = datetime.combine(now.date() + timedelta(days=1), wake, tzinfo=now.tzinfo)
+        sleep(_seconds_until(tomorrow, now))
 
 
 @dataclass(frozen=True)
