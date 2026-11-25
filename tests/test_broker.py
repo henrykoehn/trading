@@ -119,6 +119,31 @@ def test_stock_price_account_clock_calendar(broker):
     assert broker.trading_days(date(2026, 11, 26), date(2026, 11, 30)) == [date(2026, 11, 27)]
 
 
+def test_position_qty(broker, parts):
+    parts[0].get_open_position = lambda sym: SimpleNamespace(symbol=sym, qty="3")
+    assert broker.position_qty("QQQX") == 3
+
+
+def test_position_qty_zero_when_no_position(broker, parts):
+    class NotFound(Exception):
+        status_code = 404
+
+    def raise_404(sym):
+        raise NotFound()
+
+    parts[0].get_open_position = raise_404
+    assert broker.position_qty("QQQX") == 0
+
+
+def test_position_qty_other_errors_propagate(broker, parts):
+    def boom(sym):
+        raise RuntimeError("network")
+
+    parts[0].get_open_position = boom
+    with pytest.raises(RuntimeError):
+        broker.position_qty("QQQX")
+
+
 @pytest.mark.parametrize("status, done", [("filled", True), ("canceled", True), ("rejected", True),
                                           ("expired", True), ("new", False), ("partially_filled", False)])
 def test_order_state_done(status, done):
