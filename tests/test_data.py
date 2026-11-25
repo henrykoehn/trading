@@ -25,6 +25,20 @@ def test_group_sessions_drops_extended_hours():
     assert [b.start.time() for b in s[D1]] == [time(9, 30), time(15, 59)]
 
 
+def test_group_sessions_cuts_after_hours_on_half_days():
+    # Regression: Alpaca returns after-hours bars 13:00-16:00 on half days.
+    bars = make_day(D1, [100.0] * 390)
+    s = group_sessions(bars, closes={D1: time(13, 0)})
+    assert s[D1][-1].end.time() == time(13, 0)
+    assert len(s[D1]) == 210
+
+
+def test_group_sessions_drops_dates_not_in_calendar():
+    bars = make_day(D1, [1.0, 2.0]) + make_day(D2, [3.0])
+    s = group_sessions(bars, closes={D2: time(16, 0)})
+    assert list(s) == [D2]
+
+
 def test_daily_from_session():
     bars = make_day(D1, [101, 99, 100.5], day_open=100)
     assert daily_from_session(bars) == DailyBar(day=D1, open=100, high=101, low=99, close=100.5)

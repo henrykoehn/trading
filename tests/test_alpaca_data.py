@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from qqqbot.alpaca_data import cached_fetch, fetch_minute_bars, to_bars
+from qqqbot.alpaca_data import cached_fetch, fetch_calendar, fetch_minute_bars, to_bars
 from qqqbot.config import ConfigError, load_settings
 from tests.factories import make_day
 
@@ -58,6 +58,23 @@ def test_cached_fetch_only_calls_fetch_once(tmp_path):
     assert cached_fetch(fetch, path) == bars
     assert cached_fetch(fetch, path) == bars
     assert len(calls) == 1
+
+
+def test_fetch_calendar_maps_dates_to_close_times():
+    rows = [
+        SimpleNamespace(date=date(2025, 11, 26), close=datetime(2025, 11, 26, 16, 0)),
+        SimpleNamespace(date=date(2025, 11, 28), close=datetime(2025, 11, 28, 13, 0)),
+    ]
+    seen = []
+
+    class FakeTrading:
+        def get_calendar(self, req):
+            seen.append(req)
+            return rows
+
+    cal = fetch_calendar(FakeTrading(), date(2025, 11, 26), date(2025, 11, 28))
+    assert cal == {date(2025, 11, 26): time(16, 0), date(2025, 11, 28): time(13, 0)}
+    assert seen[0].start == date(2025, 11, 26) and seen[0].end == date(2025, 11, 28)
 
 
 # ---------- config ----------
