@@ -354,3 +354,72 @@ def test_run_session_end_to_end(tmp_path):
     assert "position_opened" in ev and "position_closed" in ev and "error" not in ev
     opened = next(r for r in rows if r["event"] == "position_opened")
     assert datetime.fromisoformat(opened["timestamp"]).time() >= time(10, 0)
+
+
+# ---------- daemon (runs every day inside the container) ----------
+
+from datetime import timezone  # noqa: E402
+
+from qqqbot.live import daemon_loop  # noqa: E402
+
+
+class RealisticClock:
+    """Advances in real elapsed time (UTC), so DST changes behave like reality."""
+
+    def __init__(self, start: datetime):
+        self.now = start
+
+    def __call__(self):
+        return self.now
+
+    def sleep(self, s):
+        assert s >= 0
+        self.now = (self.now.astimezone(timezone.utc) + timedelta(seconds=s)).astimezone(ET)
+
+
+def _runner(clock, runs, fail_first=0, day_end=time(16, 5)):
+    state = {"fails": fail_first}
+
+    def run_one(day):
+        runs.append((day, clock().time()))
+        if state["fails"]:
+            state["fails"] -= 1
+            raise RuntimeError("history download failed")
+        clock.now = datetime.combine(day, day_end, ET)  # the session takes the day
+        return 0
+
+    return run_one
+
+
+def test_daemon_runs_today_then_each_next_morning(tmp_path):
+    clock = RealisticClock(datetime(2026, 11, 30, 8, 0, tzinfo=ET))
+    runs = []
+    daemon_loop(_runner(clock, runs), clock, clock.sleep, EventLog(tmp_path / "e.csv"), max_runs=3)
+    assert [d for d, _ in runs] == [date(2026, 11, 30), date(2026, 12, 1), date(2026, 12, 2)]
+    assert runs[1][1] == time(9, 0) and runs[2][1] == time(9, 0)
+
+
+def test_daemon_wakes_at_0900_local_across_dst_change(tmp_path):
+    # Clocks spring forward overnight 2026-03-07 -> 03-08 (EST -> EDT).
+    clock = RealisticClock(datetime(2026, 3, 6, 9, 0, tzinfo=ET))
+    runs = []
+    daemon_loop(_runner(clock, runs), clock, clock.sleep, EventLog(tmp_path / "e.csv"), max_runs=4)
+    assert [d for d, _ in runs][-2:] == [date(2026, 3, 8), date(2026, 3, 9)]
+    assert all(t == time(9, 0) for _, t in runs[1:])
+
+
+def test_daemon_retries_same_day_after_error(tmp_path):
+    clock = RealisticClock(datetime(2026, 11, 30, 9, 0, tzinfo=ET))
+    runs = []
+    log = EventLog(tmp_path / "e.csv")
+    daemon_loop(_runner(clock, runs, fail_first=2), clock, clock.sleep, log, max_runs=3, retry_s=300)
+    assert [d for d, _ in runs] == [date(2026, 11, 30)] * 3
+    assert [t for _, t in runs] == [time(9, 0), time(9, 5), time(9, 10)]
+    assert [r["event"] for r in csv.DictReader(log.path.open())] == ["daemon_error", "daemon_error"]
+
+
+def test_daemon_gives_up_on_a_day_after_1615(tmp_path):
+    clock = RealisticClock(datetime(2026, 11, 30, 16, 20, tzinfo=ET))
+    runs = []
+    daemon_loop(_runner(clock, runs, fail_first=1), clock, clock.sleep, EventLog(tmp_path / "e.csv"), max_runs=2)
+    assert runs[1] == (date(2026, 12, 1), time(9, 0))
