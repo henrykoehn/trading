@@ -47,6 +47,8 @@ class Broker(Protocol):
     def sell_market(self, symbol: str, qty: int) -> str: ...
     def order(self, order_id: str) -> OrderState: ...
     def cancel(self, order_id: str) -> None: ...
+    def stock_price(self, symbol: str) -> float: ...
+    def position_qty(self, symbol: str) -> int: ...
 
 
 def _enum_value(v) -> str:
@@ -133,6 +135,16 @@ class AlpacaBroker:
 
     def cancel(self, order_id):
         self.trading.cancel_order_by_id(order_id)
+
+    def position_qty(self, symbol: str) -> int:
+        """Contracts held in `symbol`; 0 when Alpaca reports no position (404)."""
+        try:
+            p = self.trading.get_open_position(symbol)
+        except Exception as e:
+            if getattr(e, "status_code", None) == 404:
+                return 0
+            raise
+        return int(float(p.qty))
 
     # ----- account / calendar -----
     def account_summary(self) -> dict:

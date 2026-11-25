@@ -27,14 +27,18 @@ def to_bars(items: Iterable) -> list[Bar]:
     ]
 
 
-def fetch_minute_bars(client, symbol: str, start: date, end: date, feed: str = "sip") -> list[Bar]:
+def fetch_minute_bars(
+    client, symbol: str, start: date, end: date, feed: str = "sip", clip_recent: bool = True
+) -> list[Bar]:
     """All 1-minute bars for trading dates start..end inclusive.
 
     Free Alpaca plans can't request the most recent 15 minutes of SIP data,
-    so the end is clipped to 16 minutes ago.
+    so by default the end is clipped to 16 minutes ago. Live trading uses the
+    real-time IEX feed with clip_recent=False.
     """
     end_dt = datetime.combine(end + timedelta(days=1), time(0), ET)
-    end_dt = min(end_dt, datetime.now(timezone.utc) - timedelta(minutes=16))
+    if clip_recent:
+        end_dt = min(end_dt, datetime.now(timezone.utc) - timedelta(minutes=16))
     req = StockBarsRequest(
         symbol_or_symbols=symbol,
         timeframe=TimeFrame.Minute,
