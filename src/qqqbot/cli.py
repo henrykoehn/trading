@@ -93,6 +93,35 @@ def _paper_check(args, broker, today: date, sleep) -> int:
     return 0
 
 
+def _run(args) -> int:  # pragma: no cover - live network
+    """Trade today's session on paper. Wiring only; logic lives in qqqbot.live."""
+    from alpaca.data.historical import StockHistoricalDataClient
+
+    from qqqbot.alpaca_data import fetch_minute_bars
+    from qqqbot.live import reloading_config, run_session
+    from qqqbot.state import StateStore
+
+    settings = load_settings()
+    cfg = load_bot_config(args.config)
+    log = EventLog(cfg.log_dir / "events.csv")
+    broker = AlpacaBroker.from_settings(settings)
+    fetch, calendar, _ = _alpaca_sources("sip", Path("data"))
+    live_client = StockHistoricalDataClient(settings.api_key, settings.secret_key)
+
+    def live_bars(now: datetime) -> list[Bar]:
+        return fetch_minute_bars(live_client, "QQQ", now.date(), now.date(), feed="iex", clip_recent=False)
+
+    def clock() -> datetime:
+        return datetime.now(ET)
+
+    return run_session(
+        broker=broker, fetch=fetch, calendar=calendar, live_bars=live_bars,
+        config_loader=reloading_config(lambda: load_bot_config(args.config), log),
+        log=log, store=StateStore(cfg.log_dir / "state.json"),
+        clock=clock, sleep=_time.sleep, today=clock().date(),
+    )
+
+
 def main(
     argv: list[str] | None = None,
     fetch: Fetch | None = None,
@@ -118,7 +147,16 @@ def main(
     bt.add_argument("--options-out", type=Path, default=Path("logs/backtest_option_trades.csv"))
     bt.add_argument("--contracts", type=int, default=1)
     bt.add_argument("--slippage", type=float, default=0.01, help="$ per share per side")
+    rn = sub.add_parser("run", help="trade today's session on the Alpaca PAPER account")
+    rn.add_argument("--config", type=Path, default=Path("config.toml"))
     args = p.parse_args(argv)
+
+    if args.cmd == "run":  # pragma: no cover - live network
+        try:
+            return _run(args)
+        except ConfigError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 1
 
     if args.cmd == "paper-check":
         try:

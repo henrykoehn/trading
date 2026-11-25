@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
 from qqqbot.bars import Bar, DailyBar
-from qqqbot.config import BotConfig
+from qqqbot.config import BotConfig, ConfigError
 from qqqbot.data import SESSION_CLOSE, SESSION_OPEN, daily_from_session, group_sessions
 from qqqbot.eventlog import EventLog
 from qqqbot.execution import choose_contract, enter_position, exit_position
@@ -25,6 +25,26 @@ LAST_EXIT_ATTEMPT = time(16, 15)  # QQQ options trade until 16:15
 WAKE_OFFSET_S = 5  # wake a few seconds after each minute so its bar is published
 HISTORY_CALENDAR_DAYS = 45
 EXPIRY_LOOKAHEAD_DAYS = 10
+
+
+def reloading_config(load: Callable[[], BotConfig], log: EventLog) -> Callable[[], BotConfig]:
+    """Re-read config each call; on a bad edit keep the last good config so a
+    typo can never stop the bot from managing an open position."""
+    last = load()  # must be valid at startup
+    broken = False
+
+    def get() -> BotConfig:
+        nonlocal last, broken
+        try:
+            last = load()
+            broken = False
+        except ConfigError as e:
+            if not broken:
+                log.log("config_error", reason=f"using last good config: {e}"[:300])
+            broken = True
+        return last
+
+    return get
 
 
 def todays_session_bars(bars: Sequence[Bar], now: datetime) -> list[Bar]:
