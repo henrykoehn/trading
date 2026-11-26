@@ -30,6 +30,7 @@ Second bot, same repo and Docker image as the QQQ bot, separate Alpaca
 | **C1** | 13F reader (vendored from trader-skill, MIT), full filing history, quarter -> target weights, rebalance planner, `copycat.toml` | nothing (offline fixtures) |
 | **C2** | Backtest: replay every 13F since 2014 with Alpaca daily prices, vs SPY; CAGR, max drawdown, data coverage | `SEC_USER_AGENT` in `.env` |
 | **C3** | Live: stock orders + positions in AlpacaBroker, daily runner, state, events.csv, `copycat-daemon`, second compose service | second paper account keys |
+| **C4** | Daily news digest on held stocks (Yahoo headlines + SEC 8-Ks, vendored trader-news) to `news.csv`; serious 8-Ks flagged in events.csv; **safety filter:** no buys of a stock with a bankruptcy (8-K item 1.03) or delisting notice (3.01) in the last 30 days. Information only otherwise: never trades on headlines | `SEC_USER_AGENT` for the 8-K part |
 
 ## Known limits
 - The 13F is old news: a snapshot of the quarter's last day, up to ~4.5 months
