@@ -147,13 +147,35 @@ def check_command(args) -> int:  # pragma: no cover - network
 def _run_one(args):  # pragma: no cover - network
     from qqqbot.copycat.live import run_check, run_copycat_day
 
+    from datetime import datetime, timezone
+
+    from qqqbot.copycat import trader_news
+    from qqqbot.copycat.news import blocked_by_filings, news_digest
+
     _, broker, log, store, latest_snapshot, clock, sleep = _live_parts(args)
+    news = trader_news.Fetcher(sec_ua=load_sec_user_agent(args.env_file))
+
+    def blocked(symbols):
+        errors: list[str] = []
+        out = blocked_by_filings(news, symbols, datetime.now(timezone.utc), errors=errors)
+        for e in errors:
+            log.log("news_error", reason=f"buy filter: {e}"[:300])
+        return out
 
     def run_one(day):
         def check():
             cfg = load_copycat_config(args.config)  # edits apply on the next check
-            result = run_check(day, broker, lambda d: latest_snapshot(d, cfg), cfg, store, log, sleep)
+            result = run_check(day, broker, lambda d: latest_snapshot(d, cfg), cfg, store, log, sleep,
+                               blocked=blocked)
             print(f"{day}: {result}", flush=True)
+            if result != "wrong_account":
+                try:  # information only; a news problem never affects trading
+                    held = [h.symbol for h in broker.positions() if h.asset_class == "us_equity"]
+                    new = news_digest(news, held, cfg.log_dir / "news.json", cfg.log_dir / "news.csv",
+                                      log, datetime.now(timezone.utc))
+                    print(f"{day}: {len(new)} new news items", flush=True)
+                except Exception as e:
+                    log.log("news_error", reason=f"digest: {type(e).__name__}: {e}"[:300])
             return result
         return run_copycat_day(day, broker, check, clock, sleep, log)
 
