@@ -170,7 +170,23 @@ def main(
     rn.add_argument("--config", type=Path, default=Path("config.toml"))
     dm = sub.add_parser("daemon", help="run every trading day forever (for the container)")
     dm.add_argument("--config", type=Path, default=Path("config.toml"))
+    cb = sub.add_parser("copycat-backtest", help="replay a famous investor's 13F filings vs SPY")
+    cb.add_argument("--start", type=date.fromisoformat, default=date(2016, 1, 4))
+    cb.add_argument("--end", type=date.fromisoformat, default=date.today() - timedelta(days=1))
+    cb.add_argument("--cash", type=float, default=100_000.0)
+    cb.add_argument("--config", type=Path, default=Path("copycat.toml"))
+    cb.add_argument("--cache-dir", type=Path, default=Path("data"))
+    cb.add_argument("--out", type=Path, default=Path("logs/copycat_curve.csv"))
     args = p.parse_args(argv)
+
+    if args.cmd == "copycat-backtest":  # pragma: no cover - live network
+        from qqqbot.copycat.commands import backtest_command
+
+        try:
+            return backtest_command(args)
+        except ConfigError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 1
 
     if args.cmd in ("run", "daemon"):  # pragma: no cover - live network
         try:
