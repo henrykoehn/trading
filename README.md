@@ -54,6 +54,11 @@ uv run python -m qqqbot backtest --start 2024-11-01 --end 2026-10-31 --options
 ```
 Writes `logs/backtest_trades.csv` (QQQ moves) and `logs/backtest_option_trades.csv` (real option prices).
 
+## Second bot: copycat (Berkshire Hathaway's 13F)
+A slow bot that copies Berkshire Hathaway's quarterly holdings on its own paper
+account, with a daily news digest. Same image, separate folder and keys:
+see [docs/COPYCAT.md](docs/COPYCAT.md).
+
 ## Docs
 - `docs/DEFAULTS.md`: how the spec's 10 open questions were answered, plus backtest findings
 - `docs/testing/*.tdd.md`: test evidence per phase

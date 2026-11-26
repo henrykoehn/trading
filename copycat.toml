@@ -1,0 +1,9 @@
+# Copycat bot: copies a famous investor's quarterly 13F holdings on a PAPER
+# account. See docs/COPYCAT_PLAN.md. Edits take effect on the next daily check.
+
+cik = "0001067983"      # whose 13F to copy (Berkshire Hathaway)
+invest_fraction = 0.98  # invest 98% of the account, keep 2% cash
+min_pct = 0.5           # skip holdings under 0.5% of the 13F
+min_trade = 10          # dollars; smaller differences are left alone
+kill_switch = false     # true = place no new orders
+log_dir = "logs"

@@ -1,0 +1,21 @@
+# Copycat bot: copies Berkshire Hathaway's 13F on its OWN paper account.
+# Separate folder from the QQQ bot (~/copycat), so the two never share keys,
+# data or restarts. Put this file, a .env (copycat paper keys + SEC_USER_AGENT)
+# and data/copycat.toml in ~/copycat, then:  docker compose up -d
+services:
+  copycat:
+    image: ghcr.io/henrykoehn/trading:latest     # same image as the QQQ bot
+    container_name: copycat
+    restart: unless-stopped
+    command: ["copycat-daemon", "--config", "/data/copycat.toml"]
+    env_file: .env                 # ALPACA_API_KEY / ALPACA_SECRET_KEY of the SECOND paper account, SEC_USER_AGENT
+    environment:
+      ALPACA_PAPER: "true"         # the bot refuses to run otherwise
+    volumes:
+      - ./data:/data               # copycat.toml + logs/events.csv, state.json, SEC cache
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
