@@ -1,9 +1,12 @@
 """copycat.toml: the copycat bot's settings. Strict, like config.toml."""
 
+import os
 import re
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
+
+from dotenv import dotenv_values
 
 from qqqbot.config import ConfigError
 
@@ -26,6 +29,22 @@ def _number(data: dict, key: str, default: float, ok, rule: str) -> float:
     if type(v) not in (int, float) or not ok(v):
         raise ConfigError(f"{key} must be {rule}, got {v!r}")
     return float(v)
+
+
+def load_sec_user_agent(env_file: Path | str = ".env") -> str:
+    """SEC_USER_AGENT ("Your Name you@email") from the environment or `env_file`.
+
+    SEC requires a name and email on every request to its data."""
+    from qqqbot.copycat import edgar13f as e13
+
+    path = Path(env_file)
+    values = {**(dotenv_values(path) if path.exists() else {}), **os.environ}
+    ua = e13.user_agent(cli=values.get("SEC_USER_AGENT") or "", config_path=None)
+    if not ua:
+        raise ConfigError(
+            f'SEC_USER_AGENT is missing in {path} (or not "Your Name your@email"). SEC requires a '
+            'name and email on every request: add a line SEC_USER_AGENT="Your Name your@email.com"')
+    return ua
 
 
 def load_copycat_config(path: Path | str = "copycat.toml") -> CopycatConfig:

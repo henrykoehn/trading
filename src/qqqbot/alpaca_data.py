@@ -27,6 +27,41 @@ def to_bars(items: Iterable) -> list[Bar]:
     ]
 
 
+def fetch_daily_closes(client, symbols, start: date, end: date, feed: str = "sip",
+                       chunk: int = 100) -> dict[str, dict[date, float]]:
+    """Split- and dividend-adjusted daily closes, symbol -> {trading date: close}.
+
+    Asks for `chunk` symbols at a time; if Alpaca rejects a chunk (e.g. an
+    unknown ticker), each symbol is retried alone and the bad ones skipped."""
+    def request(syms):
+        req = StockBarsRequest(
+            symbol_or_symbols=list(syms), timeframe=TimeFrame.Day,
+            start=datetime.combine(start, time(0), ET),
+            end=datetime.combine(end + timedelta(days=1), time(0), ET),
+            feed=DataFeed(feed.lower()), adjustment=Adjustment.ALL,
+        )
+        return client.get_stock_bars(req).data
+
+    out: dict[str, dict[date, float]] = {}
+    syms = list(dict.fromkeys(symbols))
+    for i in range(0, len(syms), chunk):
+        part = syms[i:i + chunk]
+        try:
+            batches = [request(part)]
+        except Exception:
+            batches = []
+            for s in part if len(part) > 1 else []:
+                try:
+                    batches.append(request([s]))
+                except Exception:
+                    continue
+        for data in batches:
+            for sym, bars in data.items():
+                if bars:
+                    out[sym] = {b.timestamp.astimezone(ET).date(): float(b.close) for b in bars}
+    return out
+
+
 def fetch_minute_bars(
     client, symbol: str, start: date, end: date, feed: str = "sip", clip_recent: bool = True
 ) -> list[Bar]:
