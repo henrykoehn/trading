@@ -168,3 +168,76 @@ def test_filing_lists_are_always_fresh(tmp_path):
 def test_cache_still_requires_a_user_agent(tmp_path):
     with pytest.raises(e13.EdgarError, match="User-Agent"):
         CachingFetcher(ua=None, cache_dir=tmp_path).get("https://www.sec.gov/Archives/x/y/z.xml")
+
+
+# ------------------------------------------------------------------ Alpaca daily closes, SEC contact
+
+from datetime import datetime, timezone  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
+
+from qqqbot.alpaca_data import fetch_daily_closes  # noqa: E402
+from qqqbot.config import ConfigError  # noqa: E402
+from qqqbot.copycat.config import load_sec_user_agent  # noqa: E402
+
+
+def _day_bar(y, m, d, close):  # Alpaca stamps daily bars at midnight New York time
+    return SimpleNamespace(timestamp=datetime(y, m, d, 5, 0, tzinfo=timezone.utc), close=close)
+
+
+class DailyClient:
+    def __init__(self, data, bad=()):
+        self.data, self.bad, self.requests = data, set(bad), []
+
+    def get_stock_bars(self, req):
+        syms = list(req.symbol_or_symbols)
+        self.requests.append(syms)
+        if self.bad & set(syms):
+            raise ValueError("invalid symbol")
+        return SimpleNamespace(data={s: self.data[s] for s in syms if s in self.data})
+
+
+def test_fetch_daily_closes_in_chunks_with_adjusted_prices():
+    client = DailyClient({"A": [_day_bar(2025, 1, 6, 10.0), _day_bar(2025, 1, 7, 11.0)],
+                          "B": [_day_bar(2025, 1, 6, 5.0)]})
+    got = fetch_daily_closes(client, ["A", "B", "C"], date(2025, 1, 6), date(2025, 1, 7), chunk=2)
+    assert got == {"A": {date(2025, 1, 6): 10.0, date(2025, 1, 7): 11.0}, "B": {date(2025, 1, 6): 5.0}}
+    assert client.requests == [["A", "B"], ["C"]]
+
+
+def test_fetch_daily_closes_skips_symbols_alpaca_rejects():
+    client = DailyClient({"A": [_day_bar(2025, 1, 6, 10.0)]}, bad={"BAD"})
+    got = fetch_daily_closes(client, ["A", "BAD"], date(2025, 1, 6), date(2025, 1, 6))
+    assert got == {"A": {date(2025, 1, 6): 10.0}}
+    assert client.requests == [["A", "BAD"], ["A"], ["BAD"]]
+
+
+def test_daily_request_uses_split_and_dividend_adjusted_sip_bars():
+    seen = []
+
+    class C:
+        def get_stock_bars(self, req):
+            seen.append(req)
+            return SimpleNamespace(data={})
+
+    fetch_daily_closes(C(), ["A"], date(2025, 1, 6), date(2025, 1, 7))
+    req = seen[0]
+    assert str(req.adjustment.value) == "all" and str(req.feed.value) == "sip"
+    assert str(req.timeframe) in ("1Day", "1D")
+
+
+def test_sec_user_agent_from_env_file(tmp_path, monkeypatch):
+    monkeypatch.delenv("SEC_USER_AGENT", raising=False)
+    env = tmp_path / ".env"
+    env.write_text('SEC_USER_AGENT="Pat Example pat@example.org"\n')
+    assert load_sec_user_agent(env) == "Pat Example pat@example.org"
+    monkeypatch.setenv("SEC_USER_AGENT", "Env Wins env@example.org")
+    assert load_sec_user_agent(env) == "Env Wins env@example.org"
+
+
+@pytest.mark.parametrize("line", ["", 'SEC_USER_AGENT="no email here"\n', 'SEC_USER_AGENT="Me you@example.com"\n'])
+def test_sec_user_agent_missing_or_placeholder(tmp_path, monkeypatch, line):
+    monkeypatch.delenv("SEC_USER_AGENT", raising=False)
+    env = tmp_path / ".env"
+    env.write_text(line)
+    with pytest.raises(ConfigError, match="SEC_USER_AGENT"):
+        load_sec_user_agent(env)
