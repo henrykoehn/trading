@@ -177,13 +177,22 @@ def main(
     cb.add_argument("--config", type=Path, default=Path("copycat.toml"))
     cb.add_argument("--cache-dir", type=Path, default=Path("data"))
     cb.add_argument("--out", type=Path, default=Path("logs/copycat_curve.csv"))
+    for name, text in (("copycat-check", "show the copycat paper account and targets (no orders)"),
+                       ("copycat-run", "run today's copycat check on its PAPER account"),
+                       ("copycat-daemon", "run the copycat check every trading day (for the container)")):
+        cp = sub.add_parser(name, help=text)
+        cp.add_argument("--config", type=Path, default=Path("copycat.toml"))
+        cp.add_argument("--env-file", type=Path, default=Path(".env.copycat"),
+                        help="keys of the copycat's own paper account (environment variables win)")
     args = p.parse_args(argv)
 
-    if args.cmd == "copycat-backtest":  # pragma: no cover - live network
-        from qqqbot.copycat.commands import backtest_command
+    if args.cmd.startswith("copycat-"):  # pragma: no cover - live network
+        from qqqbot.copycat import commands
 
+        run = {"copycat-backtest": commands.backtest_command, "copycat-check": commands.check_command,
+               "copycat-run": commands.run_command, "copycat-daemon": commands.daemon_command}[args.cmd]
         try:
-            return backtest_command(args)
+            return run(args)
         except ConfigError as e:
             print(f"error: {e}", file=sys.stderr)
             return 1

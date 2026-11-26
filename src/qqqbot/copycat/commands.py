@@ -74,3 +74,104 @@ def backtest_command(args) -> int:  # pragma: no cover - network
             w.writerow([d.isoformat(), f"{v:.2f}", f"{s:.2f}"])
     print(f"\n{'curve':>14}: {out}")
     return 0
+
+
+# ---------------------------------------------------------------- live paper trading
+
+def _live_parts(args):  # pragma: no cover - network
+    import time as _time
+    from datetime import datetime
+
+    from qqqbot.config import load_settings
+    from qqqbot.copycat.broker import AlpacaStockBroker
+    from qqqbot.copycat.holdings import latest_filed_before
+    from qqqbot.copycat.live import COPYCAT_FIELDS, CopycatStateStore
+    from qqqbot.data import ET
+    from qqqbot.eventlog import EventLog
+
+    cfg = load_copycat_config(args.config)
+    settings = load_settings(args.env_file)
+    broker = AlpacaStockBroker.from_settings(settings)
+    fetcher = CachingFetcher(ua=load_sec_user_agent(args.env_file), cache_dir=cfg.log_dir)
+    log = EventLog(cfg.log_dir / "events.csv", fields=COPYCAT_FIELDS)
+    store = CopycatStateStore(cfg.log_dir / "state.json")
+
+    def latest_snapshot(day, cfg_now=None):
+        c = cfg_now or load_copycat_config(args.config)
+        filing = latest_filed_before(all_filings(fetcher, c.cik), day)
+        if filing is None:
+            return None
+        resolver = cached_figi(e13.Fetcher(), c.log_dir / "figi.json")
+        return load_snapshot(fetcher, c.cik, filing, index=e13.ticker_index(fetcher),
+                             min_pct=c.min_pct, resolver=resolver)
+
+    def clock():
+        return datetime.now(ET)
+
+    return cfg, broker, log, store, latest_snapshot, clock, _time.sleep
+
+
+def check_command(args) -> int:  # pragma: no cover - network
+    """Show the account and what the bot would do. Places no orders."""
+    from qqqbot.copycat.live import _plan
+
+    cfg, broker, _, store, latest_snapshot, clock, _ = _live_parts(args)
+    acct = broker.account()
+    held = broker.positions()
+    print(f"account: equity=${acct.equity:,.2f}  cash=${acct.cash:,.2f}  positions={len(held)}  (PAPER)")
+    foreign = [h for h in held if h.asset_class != "us_equity"]
+    if foreign:
+        print(f"STOP: this account holds {foreign[0].asset_class} ({foreign[0].symbol}). "
+              "It looks like the QQQ bot's account; give the copycat bot its own paper account.")
+        return 1
+    snap = latest_snapshot(clock().date(), cfg)
+    if snap is None:
+        print("no 13F filed yet")
+        return 0
+    f = snap.filing
+    applied = store.load().applied
+    print(f"latest 13F: quarter {f.period}, filed {f.filed} ({f.accession})"
+          f"  {'already applied' if applied == f.accession else 'NOT applied yet'}")
+    print(f"targets ({len(snap.weights)} stocks):")
+    for sym, w in sorted(snap.weights.items(), key=lambda kv: -kv[1]):
+        print(f"  {sym:<7} {w:6.2%}")
+    orders = _plan(broker, snap.weights, cfg, {})
+    print(f"a rebalance now would place {len(orders)} orders "
+          f"(sells ${sum(o.notional for o in orders if o.side == 'sell'):,.0f}, "
+          f"buys ${sum(o.notional for o in orders if o.side == 'buy'):,.0f})")
+    print(f"config: invest_fraction={cfg.invest_fraction}  min_pct={cfg.min_pct}  "
+          f"min_trade={cfg.min_trade}  kill_switch={cfg.kill_switch}  log={cfg.log_dir / 'events.csv'}")
+    return 0
+
+
+def _run_one(args):  # pragma: no cover - network
+    from qqqbot.copycat.live import run_check, run_copycat_day
+
+    _, broker, log, store, latest_snapshot, clock, sleep = _live_parts(args)
+
+    def run_one(day):
+        def check():
+            cfg = load_copycat_config(args.config)  # edits apply on the next check
+            result = run_check(day, broker, lambda d: latest_snapshot(d, cfg), cfg, store, log, sleep)
+            print(f"{day}: {result}", flush=True)
+            return result
+        return run_copycat_day(day, broker, check, clock, sleep, log)
+
+    return run_one, clock, sleep, log
+
+
+def run_command(args) -> int:  # pragma: no cover - network
+    run_one, clock, _, _ = _run_one(args)
+    print(f"{clock().date()}: {run_one(clock().date())}")
+    return 0
+
+
+def daemon_command(args) -> int:  # pragma: no cover - network
+    from datetime import time as dtime
+
+    from qqqbot.live import daemon_loop
+
+    run_one, clock, sleep, log = _run_one(args)
+    print("copycat daemon started (paper). Checks each trading day at 10:00 ET.", flush=True)
+    daemon_loop(run_one, clock, sleep, log, wake=dtime(9, 55))
+    return 0
