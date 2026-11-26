@@ -102,3 +102,28 @@ def test_unreachable_feed_fails_open_and_reports(tmp_path):
     errors = []
     assert blocked_by_filings(fetcher(), ["ZZZZ"], NOW, errors=errors) == {}
     assert errors and "ZZZZ" in errors[0]
+
+
+def test_stale_cik_cache_is_refreshed_for_a_new_ticker(out):
+    tmp, log = out
+    (tmp / "news.json").write_text('{"ciks": {"AAPL": "0000320193"}}')
+    news_digest(fetcher(), ["KO"], tmp / "news.json", tmp / "news.csv", log, NOW, hours=24 * 120)
+    assert "filing" in {r["kind"] for r in read(tmp / "news.csv")}
+    assert "news_error" not in [r["event"] for r in read(tmp / "events.csv")]
+
+
+def test_ticker_list_unreachable_fails_open(tmp_path):
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    errors = []
+    assert blocked_by_filings(fetcher(empty), ["KO"], NOW, errors=errors) == {}
+    assert "ticker list" in errors[0]
+
+
+def test_missing_8k_feed_fails_open(tmp_path):
+    d = tmp_path / "feeds"
+    shutil.copytree(FIX, d)
+    (d / "sec-8-K-0000021344.xml").unlink()
+    errors = []
+    assert blocked_by_filings(fetcher(d), ["KO"], NOW, errors=errors) == {}
+    assert errors[0].startswith("SEC 8-K for KO")

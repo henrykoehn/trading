@@ -25,7 +25,7 @@ pythonpath = ["src", "."]
 addopts = "-q"
 
 [tool.coverage.run]
-omit = ["*/copycat/edgar13f.py"]  # vendored, tested upstream (trader-skill)
+omit = ["*/copycat/edgar13f.py", "*/copycat/trader_news.py"]  # vendored, tested upstream (trader-skill)
 
 [tool.coverage.report]
 fail_under = 80
