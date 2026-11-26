@@ -59,12 +59,13 @@ def latest_filed_before(filings: list[Filing], day: date) -> Filing | None:
 
 
 def load_snapshot(fetcher, cik, filing: Filing, index=None, overrides=None, figi=None,
-                  min_pct: float = 0.5) -> Snapshot:
+                  min_pct: float = 0.5, resolver=None) -> Snapshot:
     """One quarter's stock holdings as weights by reported value.
 
     Share classes of one company are combined, options and bonds are never
     copied, holdings under `min_pct` percent of the 13F and holdings with no
-    ticker are skipped (and listed in `skipped`)."""
+    ticker are skipped (and listed in `skipped`). `resolver(cusips) -> {cusip:
+    ticker}` (e.g. OpenFIGI) is asked only about stocks the name match missed."""
     base = e13.archive_url(cik, filing.accession)
     table = e13.info_table_name(fetcher.get_json(base + "index.json"))
     rows = e13.parse_info_table(fetcher.get(base + table),
@@ -72,6 +73,11 @@ def load_snapshot(fetcher, cik, filing: Filing, index=None, overrides=None, figi
     if overrides is None:
         overrides = e13.load_overrides([e13.CLASSES])
     positions, _ = e13.build({}, rows, index, overrides, figi, combine=True)
+    if resolver is not None:
+        unmatched = [c for p in positions if e13.is_stock(p) and not p.get("ticker") for c in p["cusips"]]
+        if unmatched:
+            figi = {**(figi or {}), **resolver(unmatched)}
+            positions, _ = e13.build({}, rows, index, overrides, figi, combine=True)
     picked, skipped = e13.copy_weights(positions, min_pct=min_pct)
     weights: dict[str, float] = {}
     for w in picked:
