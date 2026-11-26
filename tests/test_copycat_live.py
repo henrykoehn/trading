@@ -337,3 +337,24 @@ def test_adapter_orders():
 
 def test_stock_order_done():
     assert StockOrder("a", "filled", 1, 2).done and not StockOrder("a", "new", 0, None).done
+
+
+def test_ticker_alpaca_does_not_know_counts_as_not_tradable(env):
+    b = FakeStockBroker()
+    real = b.asset
+    b.asset = lambda s: (_ for _ in ()).throw(RuntimeError("asset not found")) if s == "BBB" else real(s)
+    check(env, b)
+    assert b.calls == [("buy_notional", "AAA", 1000.0)]
+    assert [r["reason"] for r in rows(env) if r["event"] == "not_tradable"] == ["RuntimeError: asset not found"]
+
+
+def test_nothing_left_to_buy(env):
+    b = FakeStockBroker(not_tradable={"AAA", "BBB"})
+    assert check(env, b) == "incomplete"
+    assert b.calls == [] and events(env)[-1] == "rebalance_skipped"
+
+
+def test_less_than_one_whole_share_is_skipped_not_failed(env):
+    b = FakeStockBroker(cash=100.0, not_fractionable={"BBB"}, prices={"AAA": 10.0, "BBB": 500.0})
+    assert check(env, b) == "rebalanced"                                     # $40 of a $500 share
+    assert "order_skipped" in events(env)

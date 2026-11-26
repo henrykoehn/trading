@@ -16,12 +16,15 @@ _OPTIONAL = set(EVENT_FIELDS[2:])
 
 
 class EventLog:
-    def __init__(self, path: Path | str, clock: Callable[[], datetime] | None = None):
+    def __init__(self, path: Path | str, clock: Callable[[], datetime] | None = None,
+                 fields: list[str] = EVENT_FIELDS):
         self.path = Path(path)
         self.clock = clock or (lambda: datetime.now(ET))
+        self.fields = list(fields)
+        self._optional = set(self.fields[2:])
 
     def log(self, event: str, **fields) -> None:
-        unknown = sorted(set(fields) - _OPTIONAL)
+        unknown = sorted(set(fields) - self._optional)
         if unknown:
             raise ValueError(f"unknown event fields: {unknown}")
         row = {"timestamp": self.clock().isoformat(), "event": event}
@@ -30,7 +33,7 @@ class EventLog:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         new = not self.path.exists() or self.path.stat().st_size == 0
         with self.path.open("a", newline="") as f:
-            w = csv.DictWriter(f, fieldnames=EVENT_FIELDS)
+            w = csv.DictWriter(f, fieldnames=self.fields)
             if new:
                 w.writeheader()
             w.writerow(row)
