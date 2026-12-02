@@ -8,6 +8,10 @@ disabled in the code.
 > trade lost $41, the max drawdown was $2,423, and **without the 3 best days the
 > result was −$1,562**. See `docs/DEFAULTS.md`.
 
+## How this was built
+
+About half of the code is mine and half was written with [Claude Code](https://claude.com/claude-code). It was built phase by phase, with the tests for each phase written before the code (see `docs/testing/`).
+
 ## Setup (once)
 ```bash
 uv sync
